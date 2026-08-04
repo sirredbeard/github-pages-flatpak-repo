@@ -8,3 +8,4 @@ SuggestRemoteName=my-project
 IsRuntime=false
 Homepage=https://github.com/USER/REPO
 Comment=Installs the app and adds the Pages remote for updates.
+# GPGKey=...  (same base64 as .flatpakrepo when signed)

@@ -2,12 +2,15 @@
 # stage-flatpak-pages.sh
 #
 # Purpose: Assemble a GitHub Pages site tree from a Flatpak ostree directory:
-#   site/repo, .flatpakrepo, .flatpakref, index.html, .nojekyll.
+#   site/repo, .flatpakrepo, .flatpakref, optional GPGKey / public key,
+#   index.html, .nojekyll.
 # Usage:   ./scripts/stage-flatpak-pages.sh [OSTREE_REPO] [SITE_DIR]
 # Needs:   bash; generate-flatpak-repo-index.sh beside this script.
 # Env:     PAGES_OWNER, PAGES_REPO, FLATPAK_APP_ID, FLATPAK_APP_TITLE,
-#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME
-# CI:      Yes. Called from publish-flatpak-repo.yml.
+#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME, FLATPAK_GPG_PUBLIC_KEY
+#          (path to public.asc; also tries packaging/flatpak-gpg/public.asc
+#          and dist/flatpak-repo-public.asc)
+# CI:      Yes. Called from publish-flatpak-repo.yml after optional signing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,7 +46,28 @@ fi
   find "$SITE_DIR/repo/refs" -type f 2>/dev/null | sed "s|^$SITE_DIR/repo/||" | sort || true
 } > "$SITE_DIR/repo/manifest.txt"
 
-cat > "$SITE_DIR/${REMOTE_NAME}.flatpakrepo" <<REPO
+GPG_PUBLIC=""
+for cand in \
+  "${FLATPAK_GPG_PUBLIC_KEY:-}" \
+  "${ROOT}/dist/flatpak-repo-public.asc" \
+  "${ROOT}/packaging/flatpak-gpg/public.asc"; do
+  if [[ -n "$cand" && -s "$cand" ]]; then
+    GPG_PUBLIC="$cand"
+    break
+  fi
+done
+
+GPG_KEY_LINE=""
+if [[ -n "$GPG_PUBLIC" ]]; then
+  # Flatpak expects base64 of the ASCII-armored public key on one line.
+  GPG_B64="$(base64 -w0 < "$GPG_PUBLIC" 2>/dev/null || base64 < "$GPG_PUBLIC" | tr -d '\n')"
+  GPG_KEY_LINE="GPGKey=${GPG_B64}"
+  install -m 0644 "$GPG_PUBLIC" "$SITE_DIR/flatpak-signing-key.asc"
+  echo "embedded GPGKey from $GPG_PUBLIC" >&2
+fi
+
+{
+  cat <<REPO
 [Flatpak Repo]
 Title=${APP_TITLE} (GitHub Pages)
 Url=${repo_url}
@@ -52,8 +76,13 @@ Comment=Personal Flatpak stream on GitHub Pages.
 Description=Flatpak repository for ${APP_ID}.
 DefaultBranch=${BRANCH}
 REPO
+  if [[ -n "$GPG_KEY_LINE" ]]; then
+    echo "$GPG_KEY_LINE"
+  fi
+} > "$SITE_DIR/${REMOTE_NAME}.flatpakrepo"
 
-cat > "$SITE_DIR/${APP_ID}.flatpakref" <<REF
+{
+  cat <<REF
 [Flatpak Ref]
 Title=${APP_TITLE}
 Name=${APP_ID}
@@ -65,6 +94,10 @@ IsRuntime=false
 Homepage=https://github.com/${OWNER}/${REPO_NAME}
 Comment=Installs ${APP_TITLE} and adds the GitHub Pages remote for updates.
 REF
+  if [[ -n "$GPG_KEY_LINE" ]]; then
+    echo "$GPG_KEY_LINE"
+  fi
+} > "$SITE_DIR/${APP_ID}.flatpakref"
 
 export PAGES_OWNER="$OWNER" PAGES_REPO="$REPO_NAME"
 export FLATPAK_APP_ID="$APP_ID" FLATPAK_APP_TITLE="$APP_TITLE"

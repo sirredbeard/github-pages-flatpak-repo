@@ -6,6 +6,10 @@
 #         -f source[branch]=main -f source[path]=/
 # Allow the github-pages environment for the default branch if the first
 # deploy waits on approval.
+#
+# Optional GPG: set secret FLATPAK_GPG_PRIVATE_KEY (armored private key).
+# When repo/config exists and the secret is set, CI signs every tip, builds
+# static deltas after signatures, verifies a delta pull, and embeds GPGKey=.
 name: publish-flatpak-repo
 
 on:
@@ -15,6 +19,7 @@ on:
       - "repo/**"
       - "scripts/**"
       - "example/**"
+      - "packaging/**"
       - ".github/workflows/publish-flatpak-repo.yml"
   workflow_dispatch:
 
@@ -37,21 +42,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Flatpak tools (when signing a real repo)
+        if: ${{ hashFiles('repo/config') != '' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak ostree gnupg
+
       - name: Stage site tree
         env:
           PAGES_OWNER: ${{ github.repository_owner }}
           PAGES_REPO: ${{ github.event.repository.name }}
-          # Override for a real app (or export from your build job).
           FLATPAK_APP_ID: com.example.App
           FLATPAK_APP_TITLE: Example App
           FLATPAK_BRANCH: stable
           FLATPAK_REMOTE_NAME: ${{ github.event.repository.name }}
+          FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           chmod +x scripts/*.sh
-          # Prefer a real ostree tree under repo/. Empty is fine for template smoke.
           if [[ -f repo/config ]]; then
-            if command -v flatpak >/dev/null 2>&1; then
+            if [[ -n "${FLATPAK_GPG_PRIVATE_KEY:-}" ]]; then
+              echo "Signing ostree tips, then generating static deltas"
+              ./scripts/sign-flatpak-repo.sh repo
+              ./scripts/verify-flatpak-repo-gpg.sh repo \
+                dist/flatpak-repo-public.asc \
+                "$FLATPAK_APP_ID" "$FLATPAK_BRANCH"
+            elif command -v flatpak >/dev/null 2>&1; then
+              echo "No FLATPAK_GPG_PRIVATE_KEY; unsigned build-update-repo"
               flatpak build-update-repo --generate-static-deltas --prune repo || true
             fi
           else
@@ -62,8 +80,12 @@ jobs:
           test -f site/index.html
           test -f "site/${FLATPAK_REMOTE_NAME}.flatpakrepo"
           test -f "site/${FLATPAK_APP_ID}.flatpakref"
-          # Real ostree has config; empty smoke still has repo/manifest.txt
           test -f site/repo/manifest.txt
+          if [[ -f repo/config && -n "${FLATPAK_GPG_PRIVATE_KEY:-}" ]]; then
+            test -f site/flatpak-signing-key.asc
+            grep -q '^GPGKey=' "site/${FLATPAK_REMOTE_NAME}.flatpakrepo"
+            grep -q '^GPGKey=' "site/${FLATPAK_APP_ID}.flatpakref"
+          fi
           ls -la site site/repo
 
       - name: Configure Pages

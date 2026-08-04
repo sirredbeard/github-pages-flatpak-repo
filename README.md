@@ -47,6 +47,10 @@ gh api -X POST "repos/OWNER/REPO/pages" \
 ├── .github/workflows/publish-flatpak-repo.yml
 ├── scripts/stage-flatpak-pages.sh
 ├── scripts/generate-flatpak-repo-index.sh
+├── scripts/flatpak-gpg-import.sh
+├── scripts/sign-flatpak-repo.sh
+├── scripts/verify-flatpak-repo-gpg.sh
+├── packaging/flatpak-gpg/             # public.asc + keyid when you sign
 ├── repo/                              # drop ostree tree here (or build in CI)
 ├── example/my-project.flatpakrepo     # sample client remote file
 ├── example/com.example.App.flatpakref # sample client app ref
@@ -61,6 +65,7 @@ Client files at the site root:
 
 - `https://<user>.github.io/<repo>/<remote-name>.flatpakrepo`
 - `https://<user>.github.io/<repo>/<app-id>.flatpakref`
+- `https://<user>.github.io/<repo>/flatpak-signing-key.asc` (when signed)
 
 ## Client install (updates)
 
@@ -73,7 +78,18 @@ flatpak install --user --from \
 flatpak run com.example.App
 ```
 
-Remote only:
+Remote only, **signed** stream (preferred for system installs and GNOME
+Software):
+
+```bash
+flatpak remote-add --if-not-exists --user \
+  my-project \
+  https://USER.github.io/REPO/my-project.flatpakrepo
+flatpak install --user my-project com.example.App//stable
+```
+
+Remote only, **unsigned** personal stream (same idea as `gpgcheck=0` on a
+DNF Pages repo):
 
 ```bash
 flatpak remote-add --if-not-exists --user --no-gpg-verify \
@@ -82,16 +98,76 @@ flatpak remote-add --if-not-exists --user --no-gpg-verify \
 flatpak install --user my-project com.example.App//stable
 ```
 
-`--no-gpg-verify` is honest for an unsigned personal stream (same idea as
-`gpgcheck=0` on a DNF Pages repo). If other people should trust the
-packages, sign the ostree repo and put `GPGKey=` in the `.flatpakrepo` /
-`.flatpakref`.
+`--no-gpg-verify` is honest for an unsigned personal stream. If other
+people should trust the packages, or you ship a **system** install that
+GNOME Software updates without root, sign the ostree repo and put
+`GPGKey=` in the `.flatpakrepo` / `.flatpakref` (see GPG below).
 
 Copy the samples under [example/](example/) and replace `USER` / `REPO` /
 app id.
 
 After install, `flatpak info` should show your remote name as **Origin**,
 not `sideload`.
+
+## GPG signing (system installs and GNOME Software)
+
+Unsigned HTTPS remotes work for `flatpak --user` and for root. Non-root
+**system** updates go through the system helper, which refuses unsigned
+remotes:
+
+`Can't pull from untrusted non-gpg verified remote`
+
+Polkit can allow Deploy for wheel. It does not replace GPG trust.
+
+### What to sign
+
+Sign **every** OSTree tip, not only `app/*`:
+
+- app commits
+- `appstream2/x86_64` (Software catalog refresh)
+- `appstream/x86_64`, `screenshots/x86_64`
+
+Missing appstream signatures show up as GNOME Software errors when pulling
+`appstream2/x86_64`.
+
+### Order (hard requirement)
+
+Static delta pulls do **not** apply detached `.commitmeta`. If you generate
+deltas **before** tips have `ostree.gpgsigs`, clients fail with:
+
+`GPG verification enabled, but no signatures found`
+
+even when HTTPS serves `.commitmeta` and
+`ostree pull --disable-static-deltas` verifies a good signature.
+
+Correct order is in `scripts/sign-flatpak-repo.sh`:
+
+1. Refresh appstream without deltas
+2. `ostree gpg-sign` every ref tip
+3. `flatpak build-update-repo --generate-static-deltas --gpg-sign`
+4. Re-sign if appstream tips moved; resign summary
+5. `scripts/verify-flatpak-repo-gpg.sh` proves a **default** (delta) pull
+
+### Local
+
+```bash
+# once: generate a key and commit packaging/flatpak-gpg/public.asc
+./scripts/flatpak-gpg-import.sh --generate
+
+export FLATPAK_GPG_HOME=/path/to/gnupg   # or FLATPAK_GPG_PRIVATE_KEY
+./scripts/sign-flatpak-repo.sh repo
+./scripts/verify-flatpak-repo-gpg.sh repo dist/flatpak-repo-public.asc \
+  com.example.App stable
+./scripts/stage-flatpak-pages.sh repo site
+```
+
+### CI
+
+Set repository secret `FLATPAK_GPG_PRIVATE_KEY` to the armored private key.
+When `repo/config` exists and the secret is set, the publish workflow signs,
+verifies a delta pull, and embeds `GPGKey=` in the staged client files.
+
+Details: [packaging/flatpak-gpg/README.md](packaging/flatpak-gpg/README.md).
 
 ## `.flatpakref` vs single-file `.flatpak`
 
@@ -120,11 +196,13 @@ For an updatable product:
 
 1. Take an ostree tree from `repo/` (add your own `flatpak-builder --repo=`
    step above that for a real app).
-2. Run `flatpak build-update-repo --generate-static-deltas --prune` when a
-   real repo is present (static deltas matter on Pages; many tiny objects
-   are painful over HTTPS).
+2. If `FLATPAK_GPG_PRIVATE_KEY` is set: sign every tip, then generate static
+   deltas, then verify a delta pull of app + appstream2. Else: unsigned
+   `build-update-repo --generate-static-deltas` (clients need
+   `--no-gpg-verify`).
 3. Stage `site/` with `scripts/stage-flatpak-pages.sh` (copies ostree to
-   `site/repo`, writes `.flatpakrepo`, `.flatpakref`, indexes, `.nojekyll`).
+   `site/repo`, writes `.flatpakrepo`, `.flatpakref`, optional
+   `GPGKey=` / `flatpak-signing-key.asc`, indexes, `.nojekyll`).
 4. Assert `.nojekyll` and staging markers before upload.
 5. Upload with `actions/upload-pages-artifact` and deploy with
    `actions/deploy-pages`.
@@ -135,8 +213,8 @@ See [`.github/workflows/publish-flatpak-repo.yml`](.github/workflows/publish-fla
 For a full app release pipeline, build the ostree inside your builder
 image, cache `repo/` between runs, deploy Pages from a **host** job (not
 from a custom container), then verify with a fresh install from the live
-`.flatpakref` / remote (assert Origin and remote URL). Do not treat a
-green bundle-only smoke as proof of updates.
+`.flatpakref` / remote (assert Origin, remote URL, and GPG when signed).
+Do not treat a green bundle-only smoke as proof of updates.
 
 ## HTML indexes
 
@@ -162,6 +240,10 @@ client files and `FLATPAK_BRANCH` in CI). Keep the name consistent across
 Staged tree before deploy:
 
 ```bash
+# signed
+flatpak remote-add --if-not-exists --user --gpg-import=site/flatpak-signing-key.asc \
+  myrepo file:///path/to/site/repo
+# or unsigned
 flatpak remote-add --if-not-exists --user --no-gpg-verify \
   myrepo file:///path/to/site/repo
 flatpak install --user myrepo com.example.App//stable
@@ -194,6 +276,13 @@ flatpak update --user
   tearing down a half-published repo.
 * **Generate static deltas.** Pages is fine for ostree; thousands of tiny
   object GETs without deltas are not.
+* **Sign tips before generating deltas.** Delta pulls skip detached
+  `.commitmeta`. Deltas-first looks signed on disk and still fails in
+  Flatpak/GNOME Software.
+* **Sign appstream tips, not only app commits.** Software pulls
+  `appstream2/x86_64` first.
+* **Prove a delta pull in CI** (`verify-flatpak-repo-gpg.sh`). Object-only
+  pulls hide the failure mode.
 * **Deploy Pages from the host runner.** `actions/deploy-pages` is unhappy
   inside arbitrary build containers; build the ostree elsewhere, stage on
   the Ubuntu job, then deploy.
@@ -207,11 +296,16 @@ flatpak update --user
   `Origin: <your-remote>` and a remote URL under `*.github.io/*/repo/`.
   Bundle-only install can still leave `sideload` if `--repo-url` was
   omitted.
+* **System installs need GPG + polkit.** GPG for trust; polkit
+  `app-update` for unprivileged Deploy in an active local wheel session.
+  SSH is not an active session.
 
 ## Related
 
 * Twin template for RPMs:
   [github-pages-rpm-repo](https://github.com/sirredbeard/github-pages-rpm-repo)
+* Real app using this pattern:
+  [copilot-desktop-gtk](https://github.com/sirredbeard/copilot-desktop-gtk)
 * [GitHub Pages](https://docs.github.com/en/pages) and
   [deploying Pages with Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
 * Flatpak docs: [Hosting a repository](https://docs.flatpak.org/en/latest/hosting-a-repository.html),

@@ -154,7 +154,7 @@ Correct order is in `scripts/sign-flatpak-repo.sh`:
 # once: generate a key and commit packaging/flatpak-gpg/public.asc
 ./scripts/flatpak-gpg-import.sh --generate
 
-export FLATPAK_GPG_HOME=/path/to/gnupg   # or FLATPAK_GPG_PRIVATE_KEY
+export GPG_HOME=/path/to/gnupg   # or GPG_PRIVATE_KEY
 ./scripts/sign-flatpak-repo.sh repo
 ./scripts/verify-flatpak-repo-gpg.sh repo dist/flatpak-repo-public.asc \
   com.example.App stable
@@ -163,7 +163,7 @@ export FLATPAK_GPG_HOME=/path/to/gnupg   # or FLATPAK_GPG_PRIVATE_KEY
 
 ### CI
 
-Set repository secret `FLATPAK_GPG_PRIVATE_KEY` to the armored private key.
+Set repository secret `GPG_PRIVATE_KEY` to the armored private key.
 When `repo/config` exists and the secret is set, the publish workflow signs,
 verifies a delta pull, and embeds `GPGKey=` in the staged client files.
 
@@ -196,7 +196,7 @@ For an updatable product:
 
 1. Take an ostree tree from `repo/` (add your own `flatpak-builder --repo=`
    step above that for a real app).
-2. If `FLATPAK_GPG_PRIVATE_KEY` is set: sign every tip, then generate static
+2. If `GPG_PRIVATE_KEY` is set: sign every tip, then generate static
    deltas, then verify a delta pull of app + appstream2. Else: unsigned
    `build-update-repo --generate-static-deltas` (clients need
    `--no-gpg-verify`).

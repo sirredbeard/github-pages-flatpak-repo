@@ -42,9 +42,9 @@ Correct order (see `scripts/sign-flatpak-repo.sh`):
 
 - `public.asc` - public key (commit when you publish a signed stream)
 - `keyid.txt` - key id (commit with the public key)
-- Private key is **not** in git. CI uses secret `FLATPAK_GPG_PRIVATE_KEY`
-  (armored private key body). Local builds use `FLATPAK_GPG_HOME` or
-  `FLATPAK_GPG_PRIVATE_KEY_FILE`.
+- Private key is **not** in git. CI uses secret `GPG_PRIVATE_KEY`
+  (armored private key body). Local builds use `GPG_HOME` or
+  `GPG_PRIVATE_KEY_FILE`.
 
 ## Rotate
 

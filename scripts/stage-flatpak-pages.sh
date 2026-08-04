@@ -7,7 +7,7 @@
 # Usage:   ./scripts/stage-flatpak-pages.sh [OSTREE_REPO] [SITE_DIR]
 # Needs:   bash; generate-flatpak-repo-index.sh beside this script.
 # Env:     PAGES_OWNER, PAGES_REPO, FLATPAK_APP_ID, FLATPAK_APP_TITLE,
-#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME, FLATPAK_GPG_PUBLIC_KEY
+#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME, GPG_PUBLIC_KEY
 #          (path to public.asc; also tries packaging/flatpak-gpg/public.asc
 #          and dist/flatpak-repo-public.asc)
 # CI:      Yes. Called from publish-flatpak-repo.yml after optional signing.
@@ -48,7 +48,7 @@ fi
 
 GPG_PUBLIC=""
 for cand in \
-  "${FLATPAK_GPG_PUBLIC_KEY:-}" \
+  "${GPG_PUBLIC_KEY:-}" \
   "${ROOT}/dist/flatpak-repo-public.asc" \
   "${ROOT}/packaging/flatpak-gpg/public.asc"; do
   if [[ -n "$cand" && -s "$cand" ]]; then

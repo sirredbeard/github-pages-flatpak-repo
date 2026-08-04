@@ -1,4 +1,4 @@
-# Flatpak repo GPG signing
+# Flatpak repository GPG signing
 
 Sign the GitHub Pages OSTree remote so unprivileged `flatpak update` and
 GNOME Software can pull **system** installs. Without signatures, Flatpak
@@ -40,15 +40,55 @@ Correct order (see `scripts/sign-flatpak-repo.sh`):
 
 ## Files
 
-- `public.asc` - public key (commit when you publish a signed stream)
-- `keyid.txt` - key id (commit with the public key)
-- Private key is **not** in git. CI uses secret `GPG_PRIVATE_KEY`
-  (armored private key body). Local builds use `GPG_HOME` or
-  `GPG_PRIVATE_KEY_FILE`.
+| Path | Role |
+| --- | --- |
+| `public.asc` | Public key (commit when you publish a signed stream) |
+| `keyid.txt` | Short key id (commit with the public key) |
+| Private key | **Not** in git |
+
+`packaging/flatpak-gpg/` is accepted as a fallback path for older copies
+of this template. Prefer `packaging/gpg/`.
+
+## Actions secrets
+
+| Secret | Required | Contents |
+| --- | --- | --- |
+| `GPG_PRIVATE_KEY` | To sign in CI | Full armored private key |
+| `GPG_PUBLIC_KEY` | Optional | Armored public key |
+| `GPG_KEY_ID` | Optional | Short key id if several keys exist |
+
+```bash
+./scripts/flatpak-gpg-import.sh --generate
+
+gh secret set GPG_PRIVATE_KEY -R OWNER/REPO < private.asc
+gh secret set GPG_PUBLIC_KEY -R OWNER/REPO < packaging/gpg/public.asc
+gh secret set GPG_KEY_ID -R OWNER/REPO -b "$(tr -d ' \n' < packaging/gpg/keyid.txt)"
+gh secret list -R OWNER/REPO
+```
+
+GitHub never returns secret values after set. Keep an offline private
+copy outside the repo.
+
+## Local
+
+```bash
+export GPG_PRIVATE_KEY_FILE=/path/to/private.asc
+# or: export GPG_HOME=/path/to/gnupg
+./scripts/sign-flatpak-repo.sh repo
+./scripts/verify-flatpak-repo-gpg.sh repo dist/flatpak-repo-public.asc   com.example.App stable
+./scripts/stage-flatpak-pages.sh repo site
+```
 
 ## Rotate
 
-1. `./scripts/flatpak-gpg-import.sh --generate`
-2. Commit `public.asc` / `keyid.txt`
-3. Update the Actions secret
-4. Re-export and sign the repo; deploy Pages
+1. Generate a new key; commit `public.asc` / `keyid.txt`
+2. Replace Actions secrets
+3. Re-sign the ostree (sign tips, then deltas); deploy Pages
+4. Clients with an old remote key need
+   `flatpak remote-modify --gpg-import=...` or a fresh install from the
+   updated `.flatpakref` (`GPGKey=`).
+
+Resign Pages before you expect clients to verify the new key.
+
+
+This directory is a fallback. Prefer `packaging/gpg/`.

@@ -58,6 +58,7 @@ jobs:
           FLATPAK_BRANCH: stable
           FLATPAK_REMOTE_NAME: ${{ github.event.repository.name }}
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_ID: ${{ secrets.GPG_KEY_ID }}
         run: |
           set -euo pipefail
           chmod +x scripts/*.sh
@@ -82,6 +83,7 @@ jobs:
           test -f "site/${FLATPAK_APP_ID}.flatpakref"
           test -f site/repo/manifest.txt
           if [[ -f repo/config && -n "${GPG_PRIVATE_KEY:-}" ]]; then
+            test -f site/signing-key.asc
             test -f site/flatpak-signing-key.asc
             grep -q '^GPGKey=' "site/${FLATPAK_REMOTE_NAME}.flatpakrepo"
             grep -q '^GPGKey=' "site/${FLATPAK_APP_ID}.flatpakref"

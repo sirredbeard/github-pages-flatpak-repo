@@ -82,11 +82,11 @@ fi
 mkdir -p "${ROOT}/dist"
 gpg --homedir "$GPG_HOME" --armor --export "$GPG_KEY_ID" > "${ROOT}/dist/flatpak-repo-public.asc"
 # Convenience path used by stage-flatpak-pages.sh
-cp -f "${ROOT}/dist/flatpak-repo-public.asc" "${ROOT}/packaging/flatpak-gpg/public.asc" 2>/dev/null || {
-  mkdir -p "${ROOT}/packaging/flatpak-gpg"
-  cp -f "${ROOT}/dist/flatpak-repo-public.asc" "${ROOT}/packaging/flatpak-gpg/public.asc"
+cp -f "${ROOT}/dist/flatpak-repo-public.asc" "${ROOT}/packaging/gpg/public.asc" 2>/dev/null || {
+  mkdir -p "${ROOT}/packaging/gpg"
+  cp -f "${ROOT}/dist/flatpak-repo-public.asc" "${ROOT}/packaging/gpg/public.asc"
 }
-echo "$GPG_KEY_ID" > "${ROOT}/packaging/flatpak-gpg/keyid.txt"
+echo "$GPG_KEY_ID" > "${ROOT}/packaging/gpg/keyid.txt"
 
 echo "GPG OK: signed ${#REFS[@]} ref tip(s) + summary.sig"
 echo "public key: ${ROOT}/dist/flatpak-repo-public.asc"

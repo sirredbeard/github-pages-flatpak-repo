@@ -16,6 +16,8 @@ A Flatpak remote is mostly static files:
    static deltas)
 2. Optional client metadata (`.flatpakrepo`, `.flatpakref`)
 3. A base URL clients can reach over HTTPS
+4. Optional OpenPGP material (`GPGKey=`, `signing-key.asc`) for verified
+   pulls
 
 GitHub Pages already serves static trees over HTTPS. You do not need a VPS
 or object storage for a personal or small-project app stream.
@@ -50,7 +52,7 @@ gh api -X POST "repos/OWNER/REPO/pages" \
 ├── scripts/flatpak-gpg-import.sh
 ├── scripts/sign-flatpak-repo.sh
 ├── scripts/verify-flatpak-repo-gpg.sh
-├── packaging/flatpak-gpg/             # public.asc + keyid when you sign
+├── packaging/gpg/                     # public.asc + keyid when you sign
 ├── repo/                              # drop ostree tree here (or build in CI)
 ├── example/my-project.flatpakrepo     # sample client remote file
 ├── example/com.example.App.flatpakref # sample client app ref
@@ -65,7 +67,8 @@ Client files at the site root:
 
 - `https://<user>.github.io/<repo>/<remote-name>.flatpakrepo`
 - `https://<user>.github.io/<repo>/<app-id>.flatpakref`
-- `https://<user>.github.io/<repo>/flatpak-signing-key.asc` (when signed)
+- `https://<user>.github.io/<repo>/signing-key.asc` (when signed)
+- `https://<user>.github.io/<repo>/flatpak-signing-key.asc` (same key; alias)
 
 ## Client install (updates)
 
@@ -109,7 +112,9 @@ app id.
 After install, `flatpak info` should show your remote name as **Origin**,
 not `sideload`.
 
-## GPG signing (system installs and GNOME Software)
+## GPG signing and secrets
+
+### Why sign
 
 Unsigned HTTPS remotes work for `flatpak --user` and for root. Non-root
 **system** updates go through the system helper, which refuses unsigned
@@ -148,26 +153,64 @@ Correct order is in `scripts/sign-flatpak-repo.sh`:
 4. Re-sign if appstream tips moved; resign summary
 5. `scripts/verify-flatpak-repo-gpg.sh` proves a **default** (delta) pull
 
+### Generate a key (once)
+
+```bash
+./scripts/flatpak-gpg-import.sh --generate
+# writes packaging/gpg/public.asc and packaging/gpg/keyid.txt
+```
+
+Export the private key offline. Do not commit it.
+
+```bash
+gpg --homedir /path/to/home --armor --export-secret-keys KEYID > private.asc
+chmod 600 private.asc
+```
+
+### Actions secrets
+
+| Secret | Required | Contents |
+| --- | --- | --- |
+| `GPG_PRIVATE_KEY` | To sign in CI | Full armored private key |
+| `GPG_PUBLIC_KEY` | Optional | Armored public key |
+| `GPG_KEY_ID` | Optional | Short key id if several keys exist |
+
+```bash
+gh secret set GPG_PRIVATE_KEY -R OWNER/REPO < private.asc
+gh secret set GPG_PUBLIC_KEY -R OWNER/REPO < packaging/gpg/public.asc
+gh secret set GPG_KEY_ID -R OWNER/REPO -b "$(tr -d ' \n' < packaging/gpg/keyid.txt)"
+gh secret list -R OWNER/REPO
+```
+
+GitHub shows **names only** after set. Values are write-only. Losing the
+private key means rotate: new key, new secrets, resign ostree, redeploy
+Pages, then refresh client remotes.
+
+When `repo/config` exists and `GPG_PRIVATE_KEY` is set, the publish
+workflow signs, verifies a delta pull, and embeds `GPGKey=` in the staged
+client files.
+
 ### Local
 
 ```bash
-# once: generate a key and commit packaging/flatpak-gpg/public.asc
-./scripts/flatpak-gpg-import.sh --generate
-
-export GPG_HOME=/path/to/gnupg   # or GPG_PRIVATE_KEY
+export GPG_HOME=/path/to/gnupg   # or GPG_PRIVATE_KEY / GPG_PRIVATE_KEY_FILE
 ./scripts/sign-flatpak-repo.sh repo
 ./scripts/verify-flatpak-repo-gpg.sh repo dist/flatpak-repo-public.asc \
   com.example.App stable
 ./scripts/stage-flatpak-pages.sh repo site
 ```
 
-### CI
+### Rotate
 
-Set repository secret `GPG_PRIVATE_KEY` to the armored private key.
-When `repo/config` exists and the secret is set, the publish workflow signs,
-verifies a delta pull, and embeds `GPGKey=` in the staged client files.
+1. New key; commit `public.asc` / `keyid.txt`
+2. Replace `GPG_*` secrets
+3. Re-sign every tip, regenerate deltas, deploy Pages
+4. Clients: fresh `.flatpakref` install, or
+   `flatpak remote-modify --gpg-import=signing-key.asc REMOTE`
 
-Details: [packaging/flatpak-gpg/README.md](packaging/flatpak-gpg/README.md).
+Resign Pages before clients expect the new key to verify.
+
+Details: [packaging/gpg/README.md](packaging/gpg/README.md).
 
 ## `.flatpakref` vs single-file `.flatpak`
 
@@ -202,7 +245,7 @@ For an updatable product:
    `--no-gpg-verify`).
 3. Stage `site/` with `scripts/stage-flatpak-pages.sh` (copies ostree to
    `site/repo`, writes `.flatpakrepo`, `.flatpakref`, optional
-   `GPGKey=` / `flatpak-signing-key.asc`, indexes, `.nojekyll`).
+   `GPGKey=` / `signing-key.asc`, indexes, `.nojekyll`).
 4. Assert `.nojekyll` and staging markers before upload.
 5. Upload with `actions/upload-pages-artifact` and deploy with
    `actions/deploy-pages`.
@@ -241,7 +284,7 @@ Staged tree before deploy:
 
 ```bash
 # signed
-flatpak remote-add --if-not-exists --user --gpg-import=site/flatpak-signing-key.asc \
+flatpak remote-add --if-not-exists --user --gpg-import=site/signing-key.asc \
   myrepo file:///path/to/site/repo
 # or unsigned
 flatpak remote-add --if-not-exists --user --no-gpg-verify \
@@ -254,6 +297,7 @@ Live Pages URL after deploy:
 
 ```bash
 curl -fsSL https://USER.github.io/REPO/repo/config | head
+curl -fsSL https://USER.github.io/REPO/signing-key.asc | head
 flatpak install --user --from \
   https://USER.github.io/REPO/com.example.App.flatpakref
 flatpak info --user -o com.example.App   # should be your remote name
@@ -299,13 +343,13 @@ flatpak update --user
 * **System installs need GPG + polkit.** GPG for trust; polkit
   `app-update` for unprivileged Deploy in an active local wheel session.
   SSH is not an active session.
+* **Secrets are write-only.** Keep an offline private key. Losing it means
+  rotate, resign, republish, then refresh clients.
 
 ## Related
 
 * Twin template for RPMs:
   [github-pages-rpm-repo](https://github.com/sirredbeard/github-pages-rpm-repo)
-* Real app using this pattern:
-  [copilot-desktop-gtk](https://github.com/sirredbeard/copilot-desktop-gtk)
 * [GitHub Pages](https://docs.github.com/en/pages) and
   [deploying Pages with Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
 * Flatpak docs: [Hosting a repository](https://docs.flatpak.org/en/latest/hosting-a-repository.html),

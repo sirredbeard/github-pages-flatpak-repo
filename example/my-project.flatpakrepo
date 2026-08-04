@@ -1,0 +1,7 @@
+[Flatpak Repo]
+Title=My project Flatpaks (GitHub Pages)
+Url=https://USER.github.io/REPO/repo/
+Homepage=https://github.com/USER/REPO
+Comment=Unsigned personal Flatpak stream on GitHub Pages.
+Description=Replace USER/REPO. Add a GPGKey= line if you sign the repo.
+DefaultBranch=stable

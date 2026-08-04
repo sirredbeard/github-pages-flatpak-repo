@@ -1,0 +1,79 @@
+# Publish repo/ (Flatpak ostree) on GitHub Pages.
+name: publish-flatpak-repo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "repo/**"
+      - "scripts/**"
+      - "example/**"
+      - ".github/workflows/publish-flatpak-repo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-flatpak-repo
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Stage site tree
+        env:
+          PAGES_OWNER: ${{ github.repository_owner }}
+          PAGES_REPO: ${{ github.event.repository.name }}
+          # Override these in a real project (or export from your app build job).
+          FLATPAK_APP_ID: com.example.App
+          FLATPAK_APP_TITLE: Example App
+          FLATPAK_BRANCH: stable
+          FLATPAK_REMOTE_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/*.sh
+          # Prefer a real ostree tree under repo/. Empty is fine for template smoke.
+          ./scripts/stage-flatpak-pages.sh repo site
+          test -f site/.nojekyll
+          test -f site/index.html
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Wait for landing page
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          url="https://${OWNER}.github.io/${REPO}/"
+          echo "Polling $url"
+          for _ in $(seq 1 18); do
+            if curl --fail --silent --show-error --location "$url" >/dev/null; then
+              echo "Pages landing is live"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Timed out waiting for Pages" >&2
+          exit 1

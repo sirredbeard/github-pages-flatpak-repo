@@ -1,0 +1,10 @@
+[Flatpak Ref]
+Title=Example App
+Name=com.example.App
+Branch=stable
+Url=https://USER.github.io/REPO/repo/
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+SuggestRemoteName=my-project
+IsRuntime=false
+Homepage=https://github.com/USER/REPO
+Comment=Installs the app and adds the Pages remote for updates.

@@ -1,0 +1,5 @@
+site/
+dist/
+# Keep repo/ as the place CI (or you) drop an ostree tree; ignore local junk.
+repo/**
+!repo/.gitkeep

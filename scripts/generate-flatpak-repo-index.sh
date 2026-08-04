@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Build simple HTML listings for a Pages-hosted Flatpak ostree repo.
-# Usage: generate-flatpak-repo-index.sh SITE_DIR
-# Expects SITE_DIR/repo/ (ostree optional for smoke) and writes index.html + .nojekyll.
+# generate-flatpak-repo-index.sh
+#
+# Purpose: Write simple HTML listings for a Pages-hosted Flatpak ostree repo.
+#   GitHub Pages has no autoindex; without index.html a browser 404s on dirs.
+# Usage:   ./scripts/generate-flatpak-repo-index.sh SITE_DIR
+# Needs:   bash, find; SITE_DIR/repo/ must exist (ostree optional).
+# Env:     PAGES_OWNER, PAGES_REPO, FLATPAK_APP_ID, FLATPAK_APP_TITLE,
+#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME
+# CI:      Yes. Called from stage-flatpak-pages.sh / publish-flatpak-repo.yml.
 set -euo pipefail
 
 SITE_DIR="${1:?usage: $0 SITE_DIR}"
@@ -45,13 +51,14 @@ generated_at="$(date -u +'%Y-%m-%d %H:%M UTC')"
 <p>
 This tree is a normal Flatpak ostree repository hosted on GitHub Pages.
 Browsers do not get automatic directory listings here, so this page is the human index.
+Point a <code>.flatpakrepo</code> / <code>.flatpakref</code> at the site root, or add the remote by URL.
 </p>
 <h2>Install ${APP_TITLE}</h2>
 <pre>flatpak install --user --from ${pages_root}${APP_ID}.flatpakref
 flatpak run ${APP_ID}</pre>
 <p class="muted">
 Unsigned personal stream: Flatpak may ask you to confirm a remote without GPG.
-Prefer signing and a <code>GPGKey=</code> line in the <code>.flatpakrepo</code> when others should trust the stream.
+Prefer signing and a <code>GPGKey=</code> line when others should trust the stream.
 </p>
 <h2>Quick links</h2>
 <ul>

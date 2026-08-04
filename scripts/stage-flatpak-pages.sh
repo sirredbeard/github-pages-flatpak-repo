@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Assemble a GitHub Pages site from a Flatpak ostree repo directory.
-# Usage: stage-flatpak-pages.sh [OSTREE_REPO] [SITE_DIR]
-# Env: PAGES_OWNER PAGES_REPO FLATPAK_APP_ID FLATPAK_APP_TITLE FLATPAK_BRANCH FLATPAK_REMOTE_NAME
+# stage-flatpak-pages.sh
+#
+# Purpose: Assemble a GitHub Pages site tree from a Flatpak ostree directory:
+#   site/repo, .flatpakrepo, .flatpakref, index.html, .nojekyll.
+# Usage:   ./scripts/stage-flatpak-pages.sh [OSTREE_REPO] [SITE_DIR]
+# Needs:   bash; generate-flatpak-repo-index.sh beside this script.
+# Env:     PAGES_OWNER, PAGES_REPO, FLATPAK_APP_ID, FLATPAK_APP_TITLE,
+#          FLATPAK_BRANCH, FLATPAK_REMOTE_NAME
+# CI:      Yes. Called from publish-flatpak-repo.yml.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

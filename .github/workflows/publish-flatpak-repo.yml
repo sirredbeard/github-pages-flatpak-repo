@@ -1,4 +1,11 @@
-# Publish repo/ (Flatpak ostree) on GitHub Pages.
+# Publish repo/ (Flatpak ostree) as a tree on GitHub Pages.
+#
+# One-time setup (Actions GITHUB_TOKEN often cannot create the Pages site):
+#   Settings → Pages → Source: GitHub Actions
+#   or: gh api -X POST repos/OWNER/REPO/pages -f build_type=workflow \
+#         -f source[branch]=main -f source[path]=/
+# Allow the github-pages environment for the default branch if the first
+# deploy waits on approval.
 name: publish-flatpak-repo
 
 on:
@@ -17,8 +24,9 @@ permissions:
   id-token: write
 
 concurrency:
+  # Never cancel mid-deploy; a second push should queue.
   group: pages-flatpak-repo
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
@@ -33,7 +41,7 @@ jobs:
         env:
           PAGES_OWNER: ${{ github.repository_owner }}
           PAGES_REPO: ${{ github.event.repository.name }}
-          # Override these in a real project (or export from your app build job).
+          # Override for a real app (or export from your build job).
           FLATPAK_APP_ID: com.example.App
           FLATPAK_APP_TITLE: Example App
           FLATPAK_BRANCH: stable
@@ -42,14 +50,26 @@ jobs:
           set -euo pipefail
           chmod +x scripts/*.sh
           # Prefer a real ostree tree under repo/. Empty is fine for template smoke.
+          if [[ -f repo/config ]]; then
+            if command -v flatpak >/dev/null 2>&1; then
+              flatpak build-update-repo --generate-static-deltas --prune repo || true
+            fi
+          else
+            echo "No ostree config under repo/ yet; publishing empty shell as a smoke test."
+          fi
           ./scripts/stage-flatpak-pages.sh repo site
           test -f site/.nojekyll
           test -f site/index.html
+          test -f "site/${FLATPAK_REMOTE_NAME}.flatpakrepo"
+          test -f "site/${FLATPAK_APP_ID}.flatpakref"
+          # Real ostree has config; empty smoke still has repo/manifest.txt
+          test -f site/repo/manifest.txt
+          ls -la site site/repo
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
+        # enablement needs admin; site must already use Source: GitHub Actions
+        # (see workflow header). Do not set enablement: true here.
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -68,9 +88,12 @@ jobs:
           set -euo pipefail
           url="https://${OWNER}.github.io/${REPO}/"
           echo "Polling $url"
-          for _ in $(seq 1 18); do
-            if curl --fail --silent --show-error --location "$url" >/dev/null; then
+          for i in $(seq 1 24); do
+            code="$(curl -sS -o /tmp/pages-index.html -w '%{http_code}' --location "$url" || true)"
+            echo "attempt $i: HTTP $code"
+            if [ "$code" = "200" ] && grep -qi flatpak /tmp/pages-index.html; then
               echo "Pages landing is live"
+              head -8 /tmp/pages-index.html
               exit 0
             fi
             sleep 10

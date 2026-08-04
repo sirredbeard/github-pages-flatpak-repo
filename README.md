@@ -1,8 +1,12 @@
-# GitHub Pages as a Flatpak repository
+# GitHub Pages as a Flatpak repository for Flatpak apps
 
 A small template for publishing a Flatpak ostree repo over
 [GitHub Pages](https://docs.github.com/en/pages) so `flatpak install` and
 `flatpak update` can pull apps like any other HTTPS remote.
+
+Personal template. Not affiliated with GitHub or the Flatpak project.
+Prefer [Flathub](https://flathub.org) when an app is ready for a wider
+audience.
 
 ## Why GitHub Pages
 
@@ -43,9 +47,9 @@ gh api -X POST "repos/OWNER/REPO/pages" \
 ├── .github/workflows/publish-flatpak-repo.yml
 ├── scripts/stage-flatpak-pages.sh
 ├── scripts/generate-flatpak-repo-index.sh
-├── repo/                              # ostree tree lands here (or build in CI)
-├── example/my-project.flatpakrepo     # sample remote file
-├── example/com.example.App.flatpakref # sample app ref
+├── repo/                              # drop ostree tree here (or build in CI)
+├── example/my-project.flatpakrepo     # sample client remote file
+├── example/com.example.App.flatpakref # sample client app ref
 └── README.md
 ```
 
@@ -58,7 +62,7 @@ Client files at the site root:
 - `https://<user>.github.io/<repo>/<remote-name>.flatpakrepo`
 - `https://<user>.github.io/<repo>/<app-id>.flatpakref`
 
-## Client install
+## Client install (updates)
 
 Recommended (adds the remote and installs the app so later
 `flatpak update` works):
@@ -86,6 +90,32 @@ packages, sign the ostree repo and put `GPGKey=` in the `.flatpakrepo` /
 Copy the samples under [example/](example/) and replace `USER` / `REPO` /
 app id.
 
+After install, `flatpak info` should show your remote name as **Origin**,
+not `sideload`.
+
+## `.flatpakref` vs single-file `.flatpak`
+
+* **`.flatpakref` or `remote-add` + install** - updates via `flatpak update`.
+  Origin is your remote name.
+* **`.flatpak` bundle with `build-bundle --repo-url=`** - install can register
+  that URL for updates when the client honors the metadata.
+* **`.flatpak` bundle without `--repo-url`** - Origin stays `sideload`. No
+  automatic updates.
+
+GNOME Software is not wrong when it shows **No Software Repository
+Included** on a plain sideload bundle: that file did not carry a repo URL,
+so Software will not update it. That banner is about the **install path**,
+not about whether you also host an ostree on Pages.
+
+For an updatable product:
+
+1. Host the ostree on Pages (this template).
+2. Tell users to install from the `.flatpakref` (or your `.flatpakrepo`).
+3. If you still ship a `.flatpak` on GitHub Releases, build it with
+   `flatpak build-bundle --repo-url=https://USER.github.io/REPO/repo/` so
+   install can register the same remote. Keep documenting the `.flatpakref`
+   as the default.
+
 ## What CI does
 
 1. Take an ostree tree from `repo/` (add your own `flatpak-builder --repo=`
@@ -95,19 +125,18 @@ app id.
    are painful over HTTPS).
 3. Stage `site/` with `scripts/stage-flatpak-pages.sh` (copies ostree to
    `site/repo`, writes `.flatpakrepo`, `.flatpakref`, indexes, `.nojekyll`).
-4. Assert `.nojekyll` and `site/repo/config` (or empty-repo smoke markers)
-   before upload.
+4. Assert `.nojekyll` and staging markers before upload.
 5. Upload with `actions/upload-pages-artifact` and deploy with
    `actions/deploy-pages`.
-6. Poll until `repo/config` returns HTTP 200.
+6. Poll until the landing page (or `repo/config`) returns HTTP 200.
 
 See [`.github/workflows/publish-flatpak-repo.yml`](.github/workflows/publish-flatpak-repo.yml).
 
 For a full app release pipeline, build the ostree inside your builder
 image, cache `repo/` between runs, deploy Pages from a **host** job (not
-from a custom container), then install via `.flatpakref` in a verify step.
-Single-file `.flatpak` bundles are fine for offline sideload; they do not
-register the Pages remote for updates.
+from a custom container), then verify with a fresh install from the live
+`.flatpakref` / remote (assert Origin and remote URL). Do not treat a
+green bundle-only smoke as proof of updates.
 
 ## HTML indexes
 
@@ -145,6 +174,7 @@ Live Pages URL after deploy:
 curl -fsSL https://USER.github.io/REPO/repo/config | head
 flatpak install --user --from \
   https://USER.github.io/REPO/com.example.App.flatpakref
+flatpak info --user -o com.example.App   # should be your remote name
 flatpak remote-ls --user my-project
 flatpak update --user
 ```
@@ -158,8 +188,8 @@ flatpak update --user
   would skip or rewrite.
 * **Ship `index.html` for humans.** `flatpak` does not need it; people
   clicking the Pages URL do.
-* **Poll `repo/config` after deploy.** The deploy action can succeed before
-  the CDN edge serves the new tree.
+* **Poll `repo/config` (or the landing page) after deploy.** The deploy
+  action can succeed before the CDN edge serves the new tree.
 * **Do not cancel in-flight Pages deploys.** Queue the next run instead of
   tearing down a half-published repo.
 * **Generate static deltas.** Pages is fine for ostree; thousands of tiny
@@ -169,8 +199,14 @@ flatpak update --user
   the Ubuntu job, then deploy.
 * **Empty `repo/` is a valid smoke test.** You still get landing pages and
   `.flatpakrepo` / `.flatpakref` URLs before the first real export.
-* **Prefer `.flatpakref` for installs that should update.** A single-file
-  `.flatpak` bundle does not leave the Pages remote configured.
+* **Document `.flatpakref` as the updatable install.** GNOME Software's
+  **No Software Repository Included** on a plain `.flatpak` sideload is
+  expected. Fix the install path (or embed `--repo-url` on the bundle),
+  not the ostree host alone.
+* **Assert Origin in CI.** After install from the live remote, require
+  `Origin: <your-remote>` and a remote URL under `*.github.io/*/repo/`.
+  Bundle-only install can still leave `sideload` if `--repo-url` was
+  omitted.
 
 ## Related
 
@@ -179,4 +215,4 @@ flatpak update --user
 * [GitHub Pages](https://docs.github.com/en/pages) and
   [deploying Pages with Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
 * Flatpak docs: [Hosting a repository](https://docs.flatpak.org/en/latest/hosting-a-repository.html),
-  `.flatpakref` / `.flatpakrepo`, single-file bundles
+  `.flatpakref` / `.flatpakrepo`, `flatpak build-bundle --repo-url`

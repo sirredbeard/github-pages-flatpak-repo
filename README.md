@@ -4,11 +4,7 @@ A small template for publishing a Flatpak ostree repo over
 [GitHub Pages](https://docs.github.com/en/pages) so `flatpak install` and
 `flatpak update` can pull apps like any other HTTPS remote.
 
-Personal template. Not affiliated with GitHub or the Flatpak project.
-Prefer [Flathub](https://flathub.org) when an app is ready for a wider
-audience.
-
-## Why Pages
+## Why GitHub Pages
 
 A Flatpak remote is mostly static files:
 
@@ -184,4 +180,3 @@ flatpak update --user
   [deploying Pages with Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site#publishing-with-a-custom-github-actions-workflow)
 * Flatpak docs: [Hosting a repository](https://docs.flatpak.org/en/latest/hosting-a-repository.html),
   `.flatpakref` / `.flatpakrepo`, single-file bundles
-* Blog post (when published): boxofcables.dev - Using GitHub Pages as a Flatpak repository

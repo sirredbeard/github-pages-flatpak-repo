@@ -50,6 +50,7 @@ GPG_PUBLIC=""
 for cand in \
   "${GPG_PUBLIC_KEY:-}" \
   "${ROOT}/dist/flatpak-repo-public.asc" \
+  "${ROOT}/packaging/gpg/public.asc" \
   "${ROOT}/packaging/flatpak-gpg/public.asc"; do
   if [[ -n "$cand" && -s "$cand" ]]; then
     GPG_PUBLIC="$cand"
@@ -62,6 +63,7 @@ if [[ -n "$GPG_PUBLIC" ]]; then
   # Flatpak expects base64 of the ASCII-armored public key on one line.
   GPG_B64="$(base64 -w0 < "$GPG_PUBLIC" 2>/dev/null || base64 < "$GPG_PUBLIC" | tr -d '\n')"
   GPG_KEY_LINE="GPGKey=${GPG_B64}"
+  install -m 0644 "$GPG_PUBLIC" "$SITE_DIR/signing-key.asc"
   install -m 0644 "$GPG_PUBLIC" "$SITE_DIR/flatpak-signing-key.asc"
   echo "embedded GPGKey from $GPG_PUBLIC" >&2
 fi
